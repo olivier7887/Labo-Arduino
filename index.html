@@ -3178,7 +3178,7 @@ lvInsert(4, [
 /* =====================================================================
    APPLICATION — état, exécution, défis, sauvegarde, interface
    ===================================================================== */
-const APP_VERSION = '1.6.2';
+const APP_VERSION = '1.7';
 const $ = s => document.querySelector(s);
 const STORE = 'labo-arduino-v1', NAMEKEY = 'labo-arduino-nom', SNDKEY = 'labo-arduino-son', WKEY = 'labo-arduino-largeur';
 const CODE_TEMPLATE = 'void setup() {\n  // s’exécute une seule fois, au démarrage\n\n}\n\nvoid loop() {\n  // se répète sans fin\n\n}\n';
@@ -3875,6 +3875,7 @@ $('#corrBody').addEventListener('click', e => {
 
 /* ---------------- aide : historique et suggestions ---------------- */
 const HIST = [
+  {v:'1.7', d:'3 décembre 2026', t:'Points pour le bulletin', l:['Page « Mes élèves » : points et note par élève, ramenés sur le total de ton choix (barème réglable par niveau).', 'Détail par élève : tous les défis, avec réussi, pas réussi ou pas encore tenté, et les points gagnés.', 'Bouton « Copier le tableau pour le bulletin » (à coller dans un tableur).']},
   {v:'1.6.2', d:'3 décembre 2026', t:'Trente nouveaux défis simples', l:['Niveau 1 (9 de plus) : phare de bateau, clignotant rapide, deux LED à la fois, passage à niveau, battement de cœur, bip de caisse, lumière blanche (LED RVB), jauge à LED et trois éclairs.', 'Niveau 2 (8 de plus) : lampe de poche, voyant inversé, interrupteur à bascule, bouton sans résistance (INPUT_PULLUP), compteur d’appuis, deux boutons et deux LED, commande à deux mains et détecteur de seuil.', 'Niveau 3 (7 de plus) : servomoteur piloté par le potentiomètre, luxmètre, alarme de surchauffe, essuie-glace, détecteur d’ouverture, minuterie d’escalier et potentiomètre en pourcentage.', 'Niveau 4 (6 de plus) : éclairage de couloir, porte automatique, sélecteur de couleur, compteur binaire, LED qui respire et VU-mètre.', 'Les nouveaux défis sont ajoutés à la fin de chaque niveau : la numérotation des défis existants ne change pas.']},
   {v:'1.6', d:'26 novembre 2026', t:'Connexion et suivi par le professeur', l:['Bouton « Se connecter » : avec l’adresse de l’école (compte Google) ou un code reçu par e-mail, comme dans le Banc de câblage.', 'Chaque vérification d’un défi est envoyée au professeur (gardée sur l’appareil sans internet, puis envoyée).', 'Les défis réussis se retrouvent sur n’importe quel ordinateur.', 'Professeurs : page « Mes élèves » (défis réussis, essais, détail par élève), solutions ouvertes sans mot de passe.', 'Ouvert depuis la Plateforme technique, le Labo se connecte tout seul.']},
   {v:'1.5', d:'23 novembre 2026', t:'Dans la Plateforme technique', l:['Le Labo peut s’ouvrir à l’intérieur de la plateforme de l’école, sans nouvel onglet.', 'Un chapitre de la plateforme peut ouvrir directement un défi précis ; quand l’élève le réussit, il est coché dans son cours.']},
@@ -4380,6 +4381,18 @@ function elParse(txt, classes){
   });
   return [...out.values()];
 }
+/* barème : points gagnés par défi réussi selon son niveau, pour le bulletin (réglé sur cet appareil) */
+const ELB_KEY = 'labo-bareme', DEFI_BY_ID = new Map(DEFIS.map(d => [d.id, d]));
+function elBareme(){
+  let b = null; try{ b = JSON.parse(lsGet(ELB_KEY, 'null')); }catch(e){}
+  const pts = LEVELS.map((L, i) => { const v = b && b.pts ? Number(b.pts[i]) : NaN; return isFinite(v) && v >= 0 ? v : i + 1; });
+  return {pts, sur: b && Number(b.sur) > 0 ? Number(b.sur) : 20};
+}
+const elPtsDe = (d, B) => d ? B.pts[d.lv - 1] || 0 : 0;
+const elPts = (res, B) => res.reduce((a, r) => a + (r.reussi ? elPtsDe(DEFI_BY_ID.get(r.k), B) : 0), 0);
+const elMax = B => DEFIS.reduce((a, d) => a + elPtsDe(d, B), 0);
+const elFmt = n => String(Math.round(n * 10) / 10).replace('.', ',');
+const elNote = (p, mx, B) => mx ? elFmt(Math.round(p / mx * B.sur * 2) / 2) : '—';
 function elRender(){
   const D0 = EL, B = $('#elBody'), cls = D0.classes || [], adm = !!D0.admin;
   const opt = (sel, none) => `<option value="">${none}</option>` + cls.map(c => `<option${c === sel ? ' selected' : ''}>${escH(c)}</option>`).join('');
@@ -4419,19 +4432,29 @@ function elRender(){
         <td><div class="srow" style="margin:0"><button class="btn" data-cs="1">Enregistrer</button><button class="btn ghost" data-cdel="1">Supprimer</button></div></td></tr>`).join('')}</table></div>
       <form class="srow" id="elClAdd"><input id="elClN" class="cin" placeholder="Nouvelle classe (ex. 5Q Élec)" style="flex:1;min-width:10em"><select id="elClP" class="cin">${popt(D0.moi)}</select><button class="btn primary" type="submit">Ajouter la classe</button></form></details></section>`;
   }
+  const BAR = elBareme(), MAX = elMax(BAR);
+  h += `<section><details${ELF.bOpen ? ' open' : ''} id="elBD"><summary><h3 style="display:inline">Points pour le bulletin</h3></summary>
+    <p class="mut">Chaque défi réussi rapporte les points de son niveau (total possible : <b>${elFmt(MAX)}</b> points). La note est ramenée sur le total choisi, arrondie au demi-point. Ce barème est gardé sur cet appareil.</p>
+    <div class="srow">${LEVELS.map((L, i) => `<label>Niv. ${L.n} <input type="number" min="0" step="0.5" class="cin elBp" data-i="${i}" value="${BAR.pts[i]}" style="width:4.5em"> <span class="mut">× ${DEFIS.filter(d => d.lv === L.n).length} défis</span></label>`).join('')}
+      <label>Note sur <input type="number" min="1" step="1" id="elBs" class="cin" value="${BAR.sur}" style="width:4.5em"></label></div>
+    <div class="srow"><button class="btn" id="elBcopy">Copier le tableau pour le bulletin</button></div></details></section>`;
   h += `<section><h3>${adm ? 'Comptes' : 'Élèves'} (${list.length})</h3><div class="srow"><select id="elFcl" class="cin"><option value="">${adm ? 'Tous les comptes' : 'Toutes les classes'}</option>${adm ? `<option value="profs"${ELF.cl === 'profs' ? ' selected' : ''}>Professeurs</option>` : ''}${mine.size ? `<option value="mes"${ELF.cl === 'mes' ? ' selected' : ''}>Mes classes</option>` : ''}${sans || ELF.cl === 'sans' ? `<option value="sans"${ELF.cl === 'sans' ? ' selected' : ''}>Sans classe (${sans})</option>` : ''}${cls.map(c => `<option${c === ELF.cl ? ' selected' : ''}>${escH(c)}</option>`).join('')}</select><input id="elQ" class="cin" placeholder="Rechercher" value="${escH(ELF.q)}" style="flex:1;min-width:10em"></div>`;
-  h += list.length ? `<div class="elscroll"><table class="eltab"><tr><th>Compte</th><th>Classe</th>${adm ? '<th title="Coché : le compte est professeur et voit les solutions">Solutions</th>' : ''}<th>Réussis</th><th class="hide-s">Essais</th><th class="hide-s">Niveau atteint</th><th class="hide-s">Dernière activité</th></tr>` + list.map(s => {
+  h += list.length ? `<div class="elscroll"><table class="eltab"><tr><th>Compte</th><th>Classe</th>${adm ? '<th title="Coché : le compte est professeur et voit les solutions">Solutions</th>' : ''}<th>Réussis</th><th>Points</th><th>Note /${BAR.sur}</th><th class="hide-s">Essais</th><th class="hide-s">Niveau atteint</th><th class="hide-s">Dernière activité</th></tr>` + list.map(s => {
       const ok = s.res.filter(r => r.reussi), ess = s.res.reduce((a, r) => a + r.essais, 0), last = Math.max(0, ...s.res.map(r => r.dernier));
       const niv = Math.max(0, ...ok.map(r => +r.lvl || 0));
-      const op = ELF.open === s.adresse, cols = adm ? 7 : 6;
+      const op = ELF.open === s.adresse, cols = adm ? 9 : 8, pts = elPts(s.res, BAR);
       let row = `<tr class="stu" data-s="${escH(s.adresse)}" data-a="${escH(s.adresse)}"><td><b>${escH(s.nom || s.adresse)}</b>${s.admin ? '<span class="tag">administrateur</span>' : s.prof ? '<span class="tag">professeur</span>' : ''}${s.dom ? '<span class="tag" title="Autorisé par son domaine">domaine</span>' : ''}<br><span class="mut">${escH(s.adresse)}</span></td><td>${s.prof ? '—' : `<select class="elStCl cin" aria-label="Classe"${s.classe ? '' : ' style="border-color:var(--warn)"'}>${opt(s.classe, 'Choisir…')}</select>`}</td>
         ${adm ? `<td><input type="checkbox" class="elSol"${s.prof ? ' checked' : ''}${s.admin || s.dom ? ' disabled' : ''} aria-label="Voit les solutions" style="width:20px;height:20px"></td>` : ''}
-        <td>${ok.length} / ${DEFIS.length}</td><td class="hide-s">${ess}</td><td class="hide-s">${niv ? 'niveau ' + niv : '—'}</td><td class="hide-s">${elDate(last) || '—'}</td></tr>`;
+        <td>${ok.length} / ${DEFIS.length}</td><td>${elFmt(pts)} / ${elFmt(MAX)}</td><td><b>${elNote(pts, MAX, BAR)}</b></td><td class="hide-s">${ess}</td><td class="hide-s">${niv ? 'niveau ' + niv : '—'}</td><td class="hide-s">${elDate(last) || '—'}</td></tr>`;
       if(op){
-        const rs = s.res.slice().sort((a, b) => (ord.has(a.k) ? ord.get(a.k) : 999) - (ord.has(b.k) ? ord.get(b.k) : 999));
-        row += `<tr class="det" data-a="${escH(s.adresse)}"><td colspan="${cols}">${rs.length ? `<ul>${rs.map(r => `<li><b>${escH(r.titre)}</b> : ` +
-            (r.reussi ? `<span class="ok">réussi</span> au ${elNth(r.n)} essai (${elDate(r.reussiLe)})${r.essais > r.n ? `, ${r.essais} essais en tout` : ''}` : `${r.essais} essai${r.essais > 1 ? 's' : ''}, pas encore réussi`) +
-            ` <span class="mut">· ${elDate(r.dernier)}</span></li>`).join('')}</ul>` : '<p class="mut">Aucun défi vérifié pour l’instant.</p>'}
+        const byK = new Map(s.res.map(r => [r.k, r]));
+        const lis = DEFIS.map(d => {
+          const r = byK.get(d.id), pd = elPtsDe(d, BAR), nm = `<b>${d.lv}.${DEFIS.filter(x => x.lv === d.lv).indexOf(d) + 1} ${escH(d.t)}</b>`;
+          if(!r) return `<li class="mut">${nm} : pas encore tenté <span class="mut">· 0 / ${elFmt(pd)} pt</span></li>`;
+          if(r.reussi) return `<li>${nm} : <span class="ok">✓ réussi</span> au ${elNth(r.n)} essai (${elDate(r.reussiLe)})${r.essais > r.n ? `, ${r.essais} essais en tout` : ''} <span class="mut">· ${elFmt(pd)} / ${elFmt(pd)} pt</span></li>`;
+          return `<li>${nm} : <span class="ko">✗ pas réussi</span>, ${r.essais} essai${r.essais > 1 ? 's' : ''} <span class="mut">· ${elDate(r.dernier)} · 0 / ${elFmt(pd)} pt</span></li>`;
+        }).join('');
+        row += `<tr class="det" data-a="${escH(s.adresse)}"><td colspan="${cols}"><ul>${lis}</ul>
           ${adm && !s.dom && !s.admin ? `<div class="srow"><button class="btn ghost" data-del="1">Retirer l’accès</button></div>` : ''}</td></tr>`;
       }
       return row;
@@ -4443,6 +4466,15 @@ function elRender(){
   h += `<p class="mut">Tout est aussi dans le Google Sheet « Labo Arduino – données » (onglets Autorisés, Profs, Résultats et Journal).</p>`;
   B.innerHTML = h;
   $('#elFcl').onchange = e => { ELF.cl = e.target.value; elRender(); };
+  $('#elBD').ontoggle = e => { ELF.bOpen = e.target.open; };
+  const barSave = () => { lsSet(ELB_KEY, JSON.stringify({pts: [...B.querySelectorAll('.elBp')].map(i => Math.max(0, Number(i.value) || 0)), sur: Math.max(1, Number($('#elBs').value) || 20)})); ELF.bOpen = true; elRender(); };
+  B.querySelectorAll('.elBp').forEach(i => i.onchange = barSave); $('#elBs').onchange = barSave;
+  $('#elBcopy').onclick = async () => {
+    const rows = list.filter(s => !s.prof).map(s => [s.nom || s.adresse, s.classe || '', s.res.filter(r => r.reussi).length + ' / ' + DEFIS.length, elFmt(elPts(s.res, BAR)) + ' / ' + elFmt(MAX), elNote(elPts(s.res, BAR), MAX, BAR) + ' / ' + BAR.sur]);
+    const txt = [['Élève', 'Classe', 'Défis réussis', 'Points', 'Note']].concat(rows).map(r => r.join('\t')).join('\n');
+    try{ await navigator.clipboard.writeText(txt); elMsg(`Tableau copié (${rows.length} élève${rows.length > 1 ? 's' : ''}) : colle-le dans un tableur.`); }
+    catch(e){ const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); try{ document.execCommand('copy'); elMsg('Tableau copié.'); }catch(e2){ elMsg('Copie impossible sur cet appareil.', true); } t.remove(); }
+  };
   $('#elQ').oninput = e => { ELF.q = e.target.value; clearTimeout(elRender.t); elRender.t = setTimeout(() => { elRender(); const i = $('#elQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 300); };
   B.querySelectorAll('tr.stu').forEach(tr => tr.onclick = e => { if(e.target.closest('input, select')) return; ELF.open = ELF.open === tr.dataset.s ? '' : tr.dataset.s; elRender(); });
   B.querySelectorAll('.elStCl').forEach(c => c.onchange = () => elLoad('profClasse', {adresse: c.closest('tr').dataset.a, classe: c.value}));
