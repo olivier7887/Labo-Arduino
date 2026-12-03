@@ -4386,13 +4386,13 @@ const ELB_KEY = 'labo-bareme', DEFI_BY_ID = new Map(DEFIS.map(d => [d.id, d]));
 function elBareme(){
   let b = null; try{ b = JSON.parse(lsGet(ELB_KEY, 'null')); }catch(e){}
   const pts = LEVELS.map((L, i) => { const v = b && b.pts ? Number(b.pts[i]) : NaN; return isFinite(v) && v >= 0 ? v : i + 1; });
-  return {pts, sur: b && Number(b.sur) > 0 ? Number(b.sur) : 20};
+  return {pts, sur: b && Number(b.sur) > 0 ? Number(b.sur) : 20, obj: b && Number(b.obj) > 0 ? Number(b.obj) : 40};
 }
 const elPtsDe = (d, B) => d ? B.pts[d.lv - 1] || 0 : 0;
 const elPts = (res, B) => res.reduce((a, r) => a + (r.reussi ? elPtsDe(DEFI_BY_ID.get(r.k), B) : 0), 0);
 const elMax = B => DEFIS.reduce((a, d) => a + elPtsDe(d, B), 0);
 const elFmt = n => String(Math.round(n * 10) / 10).replace('.', ',');
-const elNote = (p, mx, B) => mx ? elFmt(Math.round(p / mx * B.sur * 2) / 2) : '—';
+const elNote = (p, mx, B) => elFmt(Math.min(B.sur, Math.round(p / B.obj * B.sur * 2) / 2));   // le maximum de la note s'obtient avec B.obj points
 function elRender(){
   const D0 = EL, B = $('#elBody'), cls = D0.classes || [], adm = !!D0.admin;
   const opt = (sel, none) => `<option value="">${none}</option>` + cls.map(c => `<option${c === sel ? ' selected' : ''}>${escH(c)}</option>`).join('');
@@ -4434,8 +4434,9 @@ function elRender(){
   }
   const BAR = elBareme(), MAX = elMax(BAR);
   h += `<section><details${ELF.bOpen ? ' open' : ''} id="elBD"><summary><h3 style="display:inline">Points pour le bulletin</h3></summary>
-    <p class="mut">Chaque défi réussi rapporte les points de son niveau (total possible : <b>${elFmt(MAX)}</b> points). La note est ramenée sur le total choisi, arrondie au demi-point. Ce barème est gardé sur cet appareil.</p>
+    <p class="mut">Chaque défi réussi rapporte les points de son niveau (total possible : <b>${elFmt(MAX)}</b> points). La note est ramenée sur le total choisi : il faut les points indiqués dans « Points pour avoir le maximum » pour avoir la note maximale, arrondie au demi-point. Ce barème est gardé sur cet appareil.</p>
     <div class="srow">${LEVELS.map((L, i) => `<label>Niv. ${L.n} <input type="number" min="0" step="0.5" class="cin elBp" data-i="${i}" value="${BAR.pts[i]}" style="width:4.5em"> <span class="mut">× ${DEFIS.filter(d => d.lv === L.n).length} défis</span></label>`).join('')}
+      <label>Points pour avoir le maximum <input type="number" min="1" step="1" id="elBo" class="cin" value="${BAR.obj}" style="width:5em"></label>
       <label>Note sur <input type="number" min="1" step="1" id="elBs" class="cin" value="${BAR.sur}" style="width:4.5em"></label></div>
     <div class="srow"><button class="btn" id="elBcopy">Copier le tableau pour le bulletin</button></div></details></section>`;
   h += `<section><h3>${adm ? 'Comptes' : 'Élèves'} (${list.length})</h3><div class="srow"><select id="elFcl" class="cin"><option value="">${adm ? 'Tous les comptes' : 'Toutes les classes'}</option>${adm ? `<option value="profs"${ELF.cl === 'profs' ? ' selected' : ''}>Professeurs</option>` : ''}${mine.size ? `<option value="mes"${ELF.cl === 'mes' ? ' selected' : ''}>Mes classes</option>` : ''}${sans || ELF.cl === 'sans' ? `<option value="sans"${ELF.cl === 'sans' ? ' selected' : ''}>Sans classe (${sans})</option>` : ''}${cls.map(c => `<option${c === ELF.cl ? ' selected' : ''}>${escH(c)}</option>`).join('')}</select><input id="elQ" class="cin" placeholder="Rechercher" value="${escH(ELF.q)}" style="flex:1;min-width:10em"></div>`;
@@ -4467,8 +4468,8 @@ function elRender(){
   B.innerHTML = h;
   $('#elFcl').onchange = e => { ELF.cl = e.target.value; elRender(); };
   $('#elBD').ontoggle = e => { ELF.bOpen = e.target.open; };
-  const barSave = () => { lsSet(ELB_KEY, JSON.stringify({pts: [...B.querySelectorAll('.elBp')].map(i => Math.max(0, Number(i.value) || 0)), sur: Math.max(1, Number($('#elBs').value) || 20)})); ELF.bOpen = true; elRender(); };
-  B.querySelectorAll('.elBp').forEach(i => i.onchange = barSave); $('#elBs').onchange = barSave;
+  const barSave = () => { lsSet(ELB_KEY, JSON.stringify({pts: [...B.querySelectorAll('.elBp')].map(i => Math.max(0, Number(i.value) || 0)), sur: Math.max(1, Number($('#elBs').value) || 20), obj: Math.max(1, Number($('#elBo').value) || 40)})); ELF.bOpen = true; elRender(); };
+  B.querySelectorAll('.elBp').forEach(i => i.onchange = barSave); $('#elBs').onchange = barSave; $('#elBo').onchange = barSave;
   $('#elBcopy').onclick = async () => {
     const rows = list.filter(s => !s.prof).map(s => [s.nom || s.adresse, s.classe || '', s.res.filter(r => r.reussi).length + ' / ' + DEFIS.length, elFmt(elPts(s.res, BAR)) + ' / ' + elFmt(MAX), elNote(elPts(s.res, BAR), MAX, BAR) + ' / ' + BAR.sur]);
     const txt = [['Élève', 'Classe', 'Défis réussis', 'Points', 'Note']].concat(rows).map(r => r.join('\t')).join('\n');
