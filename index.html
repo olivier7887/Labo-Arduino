@@ -565,7 +565,7 @@ kbd{font-family:var(--font-mono);font-size:12px;border:1px solid var(--line);bor
       <div class="hsum">
         <h3 style="margin-top:4px">Le Labo Arduino en bref</h3>
         <p>Un simulateur d’électronique et d’Arduino pensé pour la classe, utilisable sur Chromebook, PC ou smartphone, même hors ligne. L’élève câble ses composants sur la carte ou sur une breadboard, programme en blocs ou en code C, puis téléverse : les LED s’allument, le servomoteur tourne, le buzzer sonne, et une LED sans résistance grille comme en vrai.</p>
-        <p>Vingt et un défis sur six niveaux, des premières LED aux modules (afficheurs, ultrason, RFID), vérifiés automatiquement ; le mode prof donne accès aux solutions et à la correction des projets rendus.</p>
+        <p>Cinquante et un défis sur six niveaux, des premières LED aux modules (afficheurs, ultrason, RFID), vérifiés automatiquement ; le mode prof donne accès aux solutions et à la correction des projets rendus.</p>
       </div>
       <ul class="hlist" id="histList"></ul>
     </div>
@@ -2687,9 +2687,498 @@ DEFIS.push(
 );
 
 /* =====================================================================
+   DÉFIS SIMPLES SUPPLÉMENTAIRES — trente exercices courts, ajoutés à la fin des niveaux 1 à 4
+   ===================================================================== */
+const AIDE_L = 'As-tu mis la broche 13 en SORTIE (pinMode) et à HAUT (digitalWrite HIGH) ?';
+const wLed = nom => ({nom, on:'allumée', off:'éteinte', never:'ne s’allume jamais', always:'reste allumée en permanence'});
+const wBuz = {nom:'Le buzzer', on:'sonne', off:'se tait', never:'ne sonne jamais', always:'sonne sans arrêt'};
+/* clignotement régulier : durées « actif » / « repos » mesurées sur un échantillonnage */
+async function blinkTest(T, read, onMs, offMs, dur, w, aide){
+  const s = await T.sample(read, dur);
+  if(!s.some(x => x)) T.fail(w.nom + ' ' + w.never + '. ' + aide);
+  if(!s.some(x => !x)) T.fail(w.nom + ' ' + w.always + ' : après l’avoir arrêtée, il faut attendre ' + sec(offMs) + ' avant de recommencer.');
+  const r = runsOf(s, T.step).slice(1, -1);
+  const on = r.filter(x => x.v), off = r.filter(x => !x.v);
+  if(!on.length || !off.length) T.fail('Le rythme est trop lent : on attend ' + sec(onMs) + ' (' + w.on + ') puis ' + sec(offMs) + ' (' + w.off + ').');
+  for(const x of on) if(Math.abs(x.d - onMs) > Math.max(onMs * .35, 90)) T.fail(w.nom + ' : ' + w.on + ' pendant ' + sec(x.d) + ' au lieu de ' + sec(onMs) + '.');
+  for(const x of off) if(Math.abs(x.d - offMs) > Math.max(offMs * .35, 90)) T.fail(w.nom + ' : ' + w.off + ' pendant ' + sec(x.d) + ' au lieu de ' + sec(offMs) + '.');
+}
+/* un état (LED, buzzer, relais…) doit valoir « attendu » après une manipulation */
+async function expectState(T, read, attendu, msgSiFaux){ const s = await T.sample(read, 350); if(s.some(x => x !== attendu)) T.fail(msgSiFaux); }
+/* résistances 220 Ω de LED et barrette de GND, placées à droite du montage */
+const R220 = (n, y) => C_('r' + n, 'resistor', 420, y, {r:220});
+const setSwitch = (T, id, on) => { T.comp(id).p.on = on; SIM.dirty = true; };
+const lvInsert = (lv, list) => { let k = -1; DEFIS.forEach((d, i) => { if(d.lv === lv) k = i; }); DEFIS.splice(k + 1, 0, ...list); };
+
+/* ---------------- NIVEAU 1 : sorties numériques (9 défis de plus) ---------------- */
+lvInsert(1, [
+{id:'n1-phare', lv:1, t:'Phare de bateau',
+  obj:'Fais clignoter la LED « L » comme un phare : un éclair très court (0,1 s), puis 0,9 s d’obscurité, sans fin.',
+  mat:'Aucun câblage : la LED L est reliée à la broche 13 à l’intérieur de la carte.',
+  steps:['Mets la broche 13 en SORTIE dans « Au démarrage ».', 'Dans la boucle : allume, attends 100 ms, éteins, attends 900 ms.', 'Téléverse, observe la LED L, puis vérifie le défi.'],
+  hints:['C’est le Blink, mais avec deux durées différentes : 100 ms allumée, 900 ms éteinte.', 'En C :<br><code>digitalWrite(13, HIGH); delay(100);</code><br><code>digitalWrite(13, LOW); delay(900);</code>'],
+  comps:[], dur:5600,
+  async test(T){ await blinkTest(T, () => T.b('L') > .5, 100, 900, 5200, wLed('La LED L'), AIDE_L);
+    return 'Bravo ! Un éclair très court suivi d’une longue pause : c’est le rythme d’un vrai phare. Les delay() règlent toute la personnalité du clignotement.'; }},
+{id:'n1-rapide', lv:1, t:'Clignotant rapide',
+  obj:'Fais clignoter la LED « L » deux fois plus vite que le Blink : 0,5 s allumée, 0,5 s éteinte, sans fin.',
+  mat:'Aucun câblage : la LED L est reliée à la broche 13.',
+  steps:['Même programme que « Bonjour Arduino », mais avec d’autres durées.', 'Une seconde vaut 1000 ms : une demi-seconde, c’est combien ?'],
+  hints:['Remplace les deux « attendre 1000 » par « attendre 500 ».', 'En C : <code>delay(500);</code> après chaque digitalWrite().'],
+  comps:[], dur:5200,
+  async test(T){ await blinkTest(T, () => T.b('L') > .5, 500, 500, 4800, wLed('La LED L'), AIDE_L);
+    return 'Bravo ! Une période de 1 s au lieu de 2 s : la fréquence du clignotement est passée de 0,5 Hz à 1 Hz.'; }},
+{id:'n1-deuxled', lv:1, t:'Deux LED à la fois',
+  obj:'Câble une LED rouge et une LED verte, chacune sur sa propre broche, et allume-les toutes les deux en continu.',
+  mat:'2 LED (rouge et verte), 2 résistances de 220 Ω, 1 barrette pour le GND.',
+  steps:['Chaque LED a sa propre résistance : broche → résistance → anode (+) de la LED.', 'Les deux cathodes (−) vont au GND : la barrette permet de les réunir.', 'Dans le programme, mets les deux broches en SORTIE puis à HAUT.'],
+  hints:['La barrette a six trous tous reliés entre eux : deux cathodes, plus un fil vers le GND de l’Arduino.', 'Si une LED reste éteinte, survole ses bornes et vérifie le sens : l’anode (+) est la patte longue.'],
+  comps:[C_('l1', 'led', 100, 40, {color:'rouge'}, 'ROUGE'), C_('l2', 'led', 170, 40, {color:'verte'}, 'VERTE'), R220(1, 40), R220(2, 85), C_('bar1', 'rail', 300, 140, {}, 'BARRETTE')], dur:1800,
+  async test(T){
+    await T.wait(300);
+    const s = await T.sample(() => [T.b('l1') > .3, T.b('l2') > .3], 1300);
+    if(!s.some(x => x[0])) T.fail('La LED rouge reste éteinte. ' + T.diag('l1'));
+    if(!s.some(x => x[1])) T.fail('La LED verte reste éteinte. ' + T.diag('l2'));
+    if(!s.every(x => x[0] && x[1])) T.fail('Les deux LED doivent rester allumées en même temps, sans clignoter.');
+    return 'Bravo ! Deux sorties, deux LED : chaque broche de l’Arduino commande son propre composant.'; }},
+{id:'n1-alterne', lv:1, t:'Passage à niveau',
+  obj:'Deux feux rouges clignotent à tour de rôle : le gauche s’allume 0,5 s, puis le droit 0,5 s, sans fin. Un seul feu allumé à la fois.',
+  mat:'2 LED rouges, 2 résistances de 220 Ω, 1 barrette pour le GND.',
+  steps:['Câble chaque LED avec sa résistance sur sa propre broche.', 'Allume le feu gauche, éteins le droit, attends 500 ms.', 'Puis l’inverse : éteins le gauche, allume le droit, attends 500 ms.'],
+  hints:['Quatre blocs pour les LED et deux attentes : gauche HAUT, droit BAS, attendre 500, gauche BAS, droit HAUT, attendre 500.', 'Dans la boucle, chaque demi-tour dure 500 ms : le cycle complet dure donc 1 s.'],
+  comps:[C_('lg', 'led', 100, 40, {color:'rouge'}, 'GAUCHE'), C_('ld', 'led', 170, 40, {color:'rouge'}, 'DROIT'), R220(1, 40), R220(2, 85), C_('bar1', 'rail', 300, 140, {}, 'BARRETTE')], dur:5600,
+  async test(T){
+    const s = await T.sample(() => { const g = T.b('lg') > .35, d = T.b('ld') > .35; return g && d ? 'X' : g ? 'G' : d ? 'D' : '-'; }, 5200);
+    if(!s.includes('G')) T.fail('Le feu gauche ne s’allume jamais. ' + T.diag('lg'));
+    if(!s.includes('D')) T.fail('Le feu droit ne s’allume jamais. ' + T.diag('ld'));
+    const r = runsOf(s, T.step);
+    if(r.some(x => x.v === 'X' && x.d > 150)) T.fail('Les deux feux sont allumés en même temps : éteins l’un avant d’allumer l’autre.');
+    if(r.some(x => x.v === '-' && x.d > 200)) T.fail('Les deux feux sont éteints pendant un moment : il doit toujours y en avoir un d’allumé.');
+    const seq = r.filter(x => (x.v === 'G' || x.v === 'D') && x.d > 100);
+    for(let i = 0; i + 1 < seq.length; i++) if(seq[i].v === seq[i+1].v) T.fail('Les feux doivent s’alterner : gauche, droit, gauche, droit…');
+    for(const x of seq.slice(1, -1)) if(Math.abs(x.d - 500) > 175) T.fail('Le feu ' + (x.v === 'G' ? 'gauche' : 'droit') + ' reste allumé ' + sec(x.d) + ' au lieu de 0,5 s.');
+    return 'Bravo ! Tu viens de programmer un clignotant alterné, comme aux passages à niveau.'; }},
+{id:'n1-coeur', lv:1, t:'Battement de cœur',
+  obj:'Fais battre la LED « L » comme un cœur : deux éclairs rapprochés (0,15 s allumée, 0,15 s éteinte, 0,15 s allumée), puis une pause de 0,55 s, sans fin.',
+  mat:'Aucun câblage : la LED L est reliée à la broche 13.',
+  steps:['Dans la boucle, écris la séquence complète : allume 150 ms, éteins 150 ms, allume 150 ms, éteins 550 ms.', 'La période totale est de 1 seconde.'],
+  hints:['Quatre attentes : 150, 150, 150 et 550 ms. Les LED passent à HAUT, BAS, HAUT, BAS entre elles.', 'En C :<br><code>digitalWrite(13, HIGH); delay(150);</code><br><code>digitalWrite(13, LOW); delay(150);</code><br><code>digitalWrite(13, HIGH); delay(150);</code><br><code>digitalWrite(13, LOW); delay(550);</code>'],
+  comps:[], dur:5600,
+  async test(T){
+    const s = await T.sample(() => T.b('L') > .5, 5200);
+    if(!s.some(x => x)) T.fail('La LED L ne s’allume jamais. ' + AIDE_L);
+    const r = runsOf(s, T.step).slice(1, -1);
+    const on = r.filter(x => x.v), off = r.filter(x => !x.v);
+    if(on.length < 3 || off.length < 3) T.fail('Le rythme est trop lent : on attend deux éclairs rapprochés toutes les secondes.');
+    for(const x of on) if(Math.abs(x.d - 150) > 75) T.fail('Un éclair dure ' + sec(x.d) + ' au lieu de 0,15 s.');
+    const cl = off.map(x => x.d < 350 ? 'c' : 'l');
+    for(let i = 0; i + 1 < cl.length; i++) if(cl[i] === cl[i+1]) T.fail('Le rythme n’est pas bon : il faut deux éclairs courts, une pause longue, deux éclairs courts, une pause longue…');
+    for(const x of off) if(x.d < 350 ? Math.abs(x.d - 150) > 80 : Math.abs(x.d - 550) > 200) T.fail('Une pause dure ' + sec(x.d) + ' : on attend 0,15 s entre les deux éclairs et 0,55 s après le deuxième.');
+    return 'Bravo, ton cœur bat ! Un rythme irrégulier se programme simplement en enchaînant des attentes différentes.'; }},
+{id:'n1-bip', lv:1, t:'Bip de caisse',
+  obj:'Le buzzer émet un bip bref (0,2 s) puis se tait 0,8 s, sans fin.',
+  mat:'1 buzzer actif.',
+  steps:['Buzzer : + (patte longue) sur la broche de ton choix, − sur GND.', 'Mets cette broche en SORTIE, puis à HAUT 200 ms et à BAS 800 ms.'],
+  hints:['Un buzzer actif contient son propre oscillateur : il suffit de lui envoyer 5 V pour qu’il sonne, comme on allume une LED.', 'En C : <code>digitalWrite(8, HIGH); delay(200);</code> puis <code>digitalWrite(8, LOW); delay(800);</code>'],
+  comps:[C_('bz', 'buzzer', 200, 40, {}, 'BUZZER')], dur:5600,
+  async test(T){ await T.wait(200); await blinkTest(T, () => T.buzz('bz'), 200, 800, 5000, wBuz, T.diag('bz'));
+    return 'Bravo ! Le buzzer se commande comme une LED : HAUT il sonne, BAS il se tait.'; }},
+{id:'n1-blanc', lv:1, t:'Lumière blanche',
+  obj:'La LED RVB doit produire de la lumière blanche : allume ses trois couleurs en même temps, en continu.',
+  mat:'1 LED RVB à cathode commune, 3 résistances de 220 Ω.',
+  steps:['Chaque couleur (R, V, B) a sa propre patte : relie chacune à une broche via une résistance de 220 Ω.', 'La patte la plus longue (−) est la cathode commune : elle va au GND.', 'Mets les trois broches en SORTIE et à HAUT.'],
+  hints:['Rouge + vert + bleu = blanc : c’est la synthèse additive des couleurs, comme les pixels d’un écran.', 'Survole les pattes de la LED RVB pour lire le nom de chacune.'],
+  comps:[C_('rvb', 'rgb', 180, 40, {}, 'RVB'), R220(1, 40), R220(2, 85), R220(3, 130)], dur:2000,
+  async test(T){
+    await T.wait(300);
+    const nom = ['rouge', 'verte', 'bleue'];
+    const s = await T.sample(() => T.rgb('rvb').map(x => x > .3), 1300);
+    for(let k = 0; k < 3; k++){ if(!s.some(x => x[k])) T.fail('La couleur ' + nom[k] + ' n’est jamais allumée. ' + T.diag('rvb')); if(!s.every(x => x[k])) T.fail('La couleur ' + nom[k] + ' clignote : les trois couleurs doivent rester allumées.'); }
+    return 'Bravo ! Rouge + vert + bleu = blanc. Avec de la PWM, tu pourras plus tard obtenir toutes les couleurs.'; }},
+{id:'n1-jauge', lv:1, t:'Jauge à LED',
+  obj:'Trois LED forment une jauge : toutes les secondes, une LED de plus s’allume (1, puis 2, puis 3). Ensuite tout s’éteint pendant 1 s et on recommence.',
+  mat:'3 LED (verte, orange, rouge), 3 résistances de 220 Ω, 1 barrette pour le GND.',
+  steps:['Câble chaque LED avec sa résistance sur sa propre broche (par exemple 2, 3 et 4).', 'Ne les éteins pas entre deux étapes : on ajoute une LED, on n’en retire pas.', 'Quand les trois sont allumées, éteins-les toutes et attends 1 s.'],
+  hints:['Séquence : LED1 HAUT, attendre 1000, LED2 HAUT, attendre 1000, LED3 HAUT, attendre 1000, les trois à BAS, attendre 1000.', 'Chaque étape dure 1 s : le cycle complet dure 4 s.'],
+  comps:[C_('l1', 'led', 90, 40, {color:'verte'}, 'LED1'), C_('l2', 'led', 160, 40, {color:'orange'}, 'LED2'), C_('l3', 'led', 230, 40, {color:'rouge'}, 'LED3'), R220(1, 40), R220(2, 85), R220(3, 130), C_('bar1', 'rail', 300, 140, {}, 'BARRETTE')], dur:9800,
+  async test(T){
+    const s = await T.sample(() => ['l1', 'l2', 'l3'].filter(i => T.b(i) > .35).length, 9400);
+    const r = runsOf(s, T.step).filter(x => x.d > 100);
+    for(const n of [0, 1, 2, 3]) if(!s.includes(n)) T.fail(n === 0 ? 'Les LED ne s’éteignent jamais toutes ensemble : après la troisième, il faut tout éteindre pendant 1 s.' : 'Il n’y a jamais exactement ' + n + ' LED allumée' + (n > 1 ? 's' : '') + ' : on ajoute une LED à chaque seconde.');
+    for(let i = 0; i + 1 < r.length; i++){ const want = (r[i].v + 1) % 4; if(r[i+1].v !== want) T.fail('Après ' + r[i].v + ' LED allumée' + (r[i].v > 1 ? 's' : '') + ', on attend ' + want + ' ; ton montage en montre ' + r[i+1].v + '.'); }
+    for(const x of r.slice(1, -1)) if(Math.abs(x.d - 1000) > 300) T.fail('Une étape dure ' + sec(x.d) + ' au lieu de 1 s.');
+    return 'Bravo ! Ta jauge se remplit, puis se vide : c’est le principe de l’indicateur de charge d’une batterie.'; }},
+{id:'n1-trois', lv:1, t:'Trois éclairs',
+  obj:'La LED « L » fait trois éclairs courts (0,2 s allumée, 0,2 s éteinte), puis une pause de 2 s, sans fin.',
+  mat:'Aucun câblage : la LED L est reliée à la broche 13.',
+  steps:['Trois éclairs identiques : tu peux utiliser une boucle « répéter 3 fois ».', 'Après le troisième éclair, la pause dure 2 s.'],
+  hints:['Répéter 3 fois : broche 13 HAUT, attendre 200, broche 13 BAS, attendre 200. Puis attendre 2000 ms.', 'En C : <code>for (int i = 0; i < 3; i++) { … }</code> puis <code>delay(2000);</code>'],
+  comps:[], dur:9800,
+  async test(T){
+    const s = await T.sample(() => T.b('L') > .5, 9400);
+    if(!s.some(x => x)) T.fail('La LED L ne s’allume jamais. ' + AIDE_L);
+    const r = runsOf(s, T.step).slice(1, -1);
+    const on = r.filter(x => x.v), off = r.filter(x => !x.v);
+    if(on.length < 3 || !off.some(x => x.d > 1200)) T.fail('Il faut trois éclairs courts, puis une longue pause (2 s) avant de recommencer.');
+    for(const x of on) if(Math.abs(x.d - 200) > 90) T.fail('Un éclair dure ' + sec(x.d) + ' au lieu de 0,2 s.');
+    const cl = off.map(x => x.d > 1200 ? 'L' : 'c').join('');
+    const parts = cl.split('L'); if(parts.length < 2) T.fail('La pause de 2 s manque : on attend trois éclairs, puis une longue pause.');
+    for(const p of parts.slice(1, -1)) if(p !== 'cc') T.fail('Il faut exactement trois éclairs avant chaque pause longue. Ici : ' + (p.length + 1) + ' éclairs.');
+    for(const x of off) if(x.d <= 1200 && Math.abs(x.d - 200) > 100) T.fail('Entre deux éclairs, la LED reste éteinte ' + sec(x.d) + ' au lieu de 0,2 s.');
+    for(const x of off) if(x.d > 1200 && Math.abs(x.d - 2000) > 600) T.fail('La pause dure ' + sec(x.d) + ' au lieu de 2 s.');
+    return 'Bravo ! La boucle « répéter » évite de recopier trois fois les mêmes blocs.'; }},
+]);
+
+/* ---------------- NIVEAU 2 : les entrées (8 défis de plus) ---------------- */
+const BTN = (id, x, y, lab) => C_(id, 'button', x, y, {}, lab || 'BOUTON');
+lvInsert(2, [
+{id:'n2-lampe', lv:2, t:'Lampe de poche',
+  obj:'La LED s’allume tant qu’on appuie sur le bouton, et s’éteint dès qu’on relâche.',
+  mat:'1 bouton poussoir, 1 résistance de 10 kΩ, 1 LED, 1 résistance de 220 Ω.',
+  steps:['Bouton entre le 5 V et la broche 2 ; résistance de 10 kΩ entre la broche 2 et GND.', 'LED + résistance de 220 Ω sur la broche 8, cathode au GND.', 'Programme : si la broche 2 est à HAUT, LED à HAUT, sinon LED à BAS.'],
+  hints:['Sans la résistance de 10 kΩ, la broche 2 « flotte » quand le bouton est relâché et lit n’importe quoi.', 'Le bloc « si … sinon … » commande la LED dans les deux cas : appuyé, relâché.'],
+  comps:[BTN('btn', 120, 60), C_('r10k', 'resistor', 220, 100, {r:10000}), C_('led1', 'led', 330, 40, {color:'jaune'}, 'LED1'), R220(1, 70)], dur:5200,
+  async test(T){
+    for(let k = 0; k < 2; k++){
+      T.press('btn', false); await T.wait(350);
+      await expectState(T, () => T.b('led1') > .3, false, 'La LED est allumée alors que personne n’appuie.' + T.floatHint());
+      T.press('btn', true); await T.wait(300);
+      const s = await T.sample(() => T.b('led1') > .3, 400);
+      if(!s.some(x => x)) T.fail('La LED ne s’allume pas quand on appuie. ' + T.diag('led1') + T.floatHint());
+      if(!s.every(x => x)) T.fail('La LED est irrégulière pendant l’appui.' + T.floatHint());
+    }
+    T.press('btn', false); await T.wait(350);
+    if(T.b('led1') > .3) T.fail('La LED reste allumée après qu’on a relâché le bouton.');
+    return 'Bravo ! Entrée bouton, sortie LED : c’est l’interrupteur le plus simple qui existe.'; }},
+{id:'n2-veille', lv:2, t:'Voyant inversé',
+  obj:'La LED reste allumée au repos, et s’éteint seulement pendant qu’on appuie sur le bouton.',
+  mat:'1 bouton poussoir, 1 résistance de 10 kΩ, 1 LED, 1 résistance de 220 Ω.',
+  steps:['Bouton et résistance de tirage comme pour la lampe de poche, LED sur la broche 8.', 'Cette fois, le programme fait l’inverse : bouton appuyé → LED à BAS ; bouton relâché → LED à HAUT.'],
+  hints:['Il suffit d’échanger les deux branches du « si … sinon … ».', 'Autre idée : le bloc « non <…> » inverse une condition.'],
+  comps:[BTN('btn', 120, 60), C_('r10k', 'resistor', 220, 100, {r:10000}), C_('led1', 'led', 330, 40, {color:'verte'}, 'LED1'), R220(1, 70)], dur:5200,
+  async test(T){
+    for(let k = 0; k < 2; k++){
+      T.press('btn', false); await T.wait(350);
+      const s = await T.sample(() => T.b('led1') > .3, 400);
+      if(!s.every(x => x)) T.fail('Au repos, la LED doit rester allumée. ' + T.diag('led1') + T.floatHint());
+      T.press('btn', true); await T.wait(300);
+      await expectState(T, () => T.b('led1') > .3, false, 'La LED reste allumée pendant l’appui : elle doit s’éteindre.' + T.floatHint());
+    }
+    T.press('btn', false); await T.wait(400);
+    if(T.b('led1') < .3) T.fail('La LED ne se rallume pas quand on relâche le bouton.');
+    return 'Bravo ! Une logique inversée : c’est exactement le comportement de la lampe d’un frigo quand la porte se ferme.'; }},
+{id:'n2-interrupteur', lv:2, t:'Interrupteur à bascule',
+  obj:'La LED suit la position de l’interrupteur : allumée quand il est fermé, éteinte quand il est ouvert.',
+  mat:'1 interrupteur, 1 résistance de 10 kΩ, 1 LED, 1 résistance de 220 Ω.',
+  steps:['Interrupteur entre le 5 V et la broche 2 ; résistance de 10 kΩ entre la broche 2 et GND.', 'LED + 220 Ω sur la broche 8.', 'Clique sur l’interrupteur pendant la simulation pour le fermer ou l’ouvrir.'],
+  hints:['Un interrupteur garde sa position, contrairement à un bouton poussoir. Le câblage est pourtant le même.', 'En C : <code>digitalWrite(8, digitalRead(2));</code> recopie directement l’entrée sur la sortie.'],
+  comps:[C_('sw', 'switch', 120, 60, {on:false}, 'INTER'), C_('r10k', 'resistor', 220, 100, {r:10000}), C_('led1', 'led', 330, 40, {color:'blanche'}, 'LED1'), R220(1, 70)], dur:5200,
+  async test(T){
+    for(const on of [false, true, false, true]){
+      setSwitch(T, 'sw', on); await T.wait(450);
+      const s = await T.sample(() => T.b('led1') > .3, 350);
+      if(s.some(x => x !== on)) T.fail('Interrupteur ' + (on ? 'fermé' : 'ouvert') + ' : la LED devrait être ' + (on ? 'allumée. ' + T.diag('led1') : 'éteinte.') + T.floatHint());
+    }
+    return 'Bravo ! La LED recopie l’interrupteur : c’est la fonction la plus simple d’un automate.'; }},
+{id:'n2-pullup', lv:2, t:'Bouton sans résistance',
+  obj:'Même résultat que la lampe de poche, mais sans résistance de 10 kΩ : la LED s’allume tant qu’on appuie sur le bouton.',
+  mat:'1 bouton poussoir, 1 LED, 1 résistance de 220 Ω.',
+  steps:['Bouton entre la broche 2 et le GND (et non plus le 5 V).', 'Dans « Au démarrage », mets la broche 2 en entrée avec résistance de tirage interne (INPUT_PULLUP).', 'Attention : au repos, l’entrée lit HAUT ; appuyé, elle lit BAS.'],
+  hints:['L’Arduino contient une résistance de tirage de 20 à 50 kΩ qu’on active avec INPUT_PULLUP : plus besoin de composant externe.', 'En C : <code>pinMode(2, INPUT_PULLUP);</code> puis <code>digitalWrite(8, !digitalRead(2));</code>'],
+  comps:[BTN('btn', 120, 60), C_('led1', 'led', 330, 40, {color:'rouge'}, 'LED1'), R220(1, 70)], dur:5200,
+  async test(T){
+    for(let k = 0; k < 2; k++){
+      T.press('btn', false); await T.wait(350);
+      await expectState(T, () => T.b('led1') > .3, false, 'La LED est allumée alors que personne n’appuie. Active la résistance interne avec pinMode(2, INPUT_PULLUP), et branche le bouton entre la broche 2 et le GND.' + T.floatHint());
+      T.press('btn', true); await T.wait(300);
+      const s = await T.sample(() => T.b('led1') > .3, 400);
+      if(!s.some(x => x)) T.fail('La LED ne s’allume pas quand on appuie. ' + T.diag('led1') + ' Rappel : avec INPUT_PULLUP, appuyé = BAS.');
+      if(!s.every(x => x)) T.fail('La LED est irrégulière pendant l’appui.');
+    }
+    T.press('btn', false); await T.wait(350);
+    if(T.b('led1') > .3) T.fail('La LED reste allumée après qu’on a relâché le bouton.');
+    return 'Bravo ! INPUT_PULLUP t’évite une résistance externe : le montage est plus simple, mais la logique est inversée (appuyé = BAS).'; }},
+{id:'n2-compteur', lv:2, t:'Compteur d’appuis',
+  obj:'Chaque appui sur le bouton ajoute 1 à un compteur, affiché dans le moniteur série (1, puis 2, puis 3…). Rester appuyé ne compte qu’une fois.',
+  mat:'1 bouton poussoir, 1 résistance de 10 kΩ.',
+  steps:['Bouton et résistance de tirage sur la broche 2, comme d’habitude.', 'Crée une variable « compteur » et affiche-la dans le moniteur série après chaque appui.', 'Après avoir compté, attends que le bouton soit relâché.'],
+  hints:['Quand le bouton est appuyé : compteur + 1, afficher le compteur, puis attendre que le bouton soit relâché.', 'En C : <code>compteur++; Serial.println(compteur);</code> puis <code>while (digitalRead(2) == HIGH) { }</code>'],
+  comps:[BTN('btn', 120, 60), C_('r10k', 'resistor', 220, 100, {r:10000})], dur:7600,
+  async test(T){
+    await T.wait(300); T.serialClear();
+    for(let k = 1; k <= 3; k++){
+      await T.click('btn', 250); await T.wait(500);
+      const n = T.serialNums();
+      if(!n.length) T.fail('Rien ne s’affiche dans le moniteur série. Il faut Serial.begin(9600) dans setup() puis Serial.println(compteur) après chaque appui.' + T.floatHint());
+      if(n[n.length - 1] !== k) T.fail('Après ' + k + ' appui' + (k > 1 ? 's' : '') + ', le moniteur affiche ' + n[n.length - 1] + ' au lieu de ' + k + '.' + T.floatHint());
+    }
+    T.press('btn', true); await T.wait(1400); T.press('btn', false); await T.wait(500);
+    const n = T.serialNums();
+    if(n[n.length - 1] !== 4) T.fail('Un appui long a donné ' + (n[n.length - 1] - 3) + ' comptage' + (n[n.length - 1] - 3 > 1 ? 's' : '') + '. Après avoir compté, attends que le bouton soit relâché.');
+    return 'Bravo ! Tu as retenu un état dans une variable et détecté un front : le « un appui = un événement » de toute interface.'; }},
+{id:'n2-deuxboutons', lv:2, t:'Deux boutons, deux LED',
+  obj:'Le bouton A commande la LED verte et le bouton B commande la LED rouge, chacun indépendamment de l’autre.',
+  mat:'2 boutons poussoirs, 2 résistances de 10 kΩ, 2 LED, 2 résistances de 220 Ω, 1 barrette.',
+  steps:['Chaque bouton a sa broche d’entrée (par exemple 2 et 3) et sa résistance de 10 kΩ vers le GND.', 'Chaque LED a sa broche de sortie (par exemple 8 et 9) et sa résistance de 220 Ω.', 'Deux « si … sinon … » indépendants dans la boucle.'],
+  hints:['Pense à ta barrette pour réunir tous les GND.', 'Teste chaque bouton séparément avant d’appuyer sur les deux.'],
+  comps:[BTN('ba', 30, 20, 'A'), BTN('bb', 130, 20, 'B'), C_('ra', 'resistor', 20, 100, {r:10000}), C_('rb', 'resistor', 120, 100, {r:10000}), C_('lv', 'led', 270, 20, {color:'verte'}, 'VERTE'), C_('lr', 'led', 330, 20, {color:'rouge'}, 'ROUGE'),
+    C_('rl1', 'resistor', 236, 100, {r:220}), C_('rl2', 'resistor', 352, 100, {r:220}), C_('bar1', 'rail', 230, 150, {}, 'BARRETTE')], dur:5600,
+  async test(T){
+    const lit = id => T.b(id) > .3;
+    for(const [a, b] of [[false, false], [true, false], [false, true], [true, true], [false, false]]){
+      T.press('ba', a); T.press('bb', b); await T.wait(450);
+      const s = await T.sample(() => [lit('lv'), lit('lr')], 250);
+      if(s.some(x => x[0] !== a)) T.fail('Bouton A ' + (a ? 'appuyé' : 'relâché') + ' : la LED verte devrait être ' + (a ? 'allumée. ' + T.diag('lv') : 'éteinte.') + T.floatHint());
+      if(s.some(x => x[1] !== b)) T.fail('Bouton B ' + (b ? 'appuyé' : 'relâché') + ' : la LED rouge devrait être ' + (b ? 'allumée. ' + T.diag('lr') : 'éteinte.') + T.floatHint());
+    }
+    return 'Bravo ! Deux entrées et deux sorties qui ne s’influencent pas : le programme lit tout, à chaque tour de boucle.'; }},
+{id:'n2-et', lv:2, t:'Commande à deux mains',
+  obj:'Comme sur une presse industrielle : la LED ne s’allume que si les deux boutons sont appuyés en même temps.',
+  mat:'2 boutons poussoirs, 2 résistances de 10 kΩ, 1 LED, 1 résistance de 220 Ω.',
+  steps:['Chaque bouton a sa broche d’entrée (par exemple 2 et 3) avec sa résistance de 10 kΩ vers le GND.', 'LED + 220 Ω sur la broche 8.', 'Condition : bouton A appuyé ET bouton B appuyé.'],
+  hints:['Bloc « <…> et <…> » dans la catégorie Opérateurs, ou imbrique deux « si ».', 'En C : <code>if (digitalRead(2) == HIGH && digitalRead(3) == HIGH) { … }</code>'],
+  comps:[BTN('ba', 30, 20, 'A'), BTN('bb', 130, 20, 'B'), C_('ra', 'resistor', 20, 100, {r:10000}), C_('rb', 'resistor', 120, 100, {r:10000}), C_('led1', 'led', 290, 20, {color:'rouge'}, 'LED1'), C_('rl', 'resistor', 260, 100, {r:220})], dur:5600,
+  async test(T){
+    for(const [a, b] of [[false, false], [true, false], [false, true], [true, true], [true, false], [false, false]]){
+      T.press('ba', a); T.press('bb', b); await T.wait(450);
+      const want = a && b;
+      const s = await T.sample(() => T.b('led1') > .3, 250);
+      if(s.some(x => x !== want)) T.fail('A ' + (a ? 'appuyé' : 'relâché') + ', B ' + (b ? 'appuyé' : 'relâché') + ' : la LED devrait être ' + (want ? 'allumée. ' + T.diag('led1') : 'éteinte : il faut les DEUX boutons.') + T.floatHint());
+    }
+    return 'Bravo ! Tu as programmé une fonction ET : la sortie n’est active que si toutes les entrées le sont.'; }},
+{id:'n2-seuil', lv:2, t:'Détecteur de seuil',
+  obj:'La LED s’allume quand le potentiomètre dépasse la moitié de sa course, et s’éteint en dessous.',
+  mat:'1 potentiomètre, 1 LED, 1 résistance de 220 Ω.',
+  steps:['Potentiomètre câblé comme pour le voltmètre : extrémités au 5 V et au GND, curseur sur A0.', 'LED + 220 Ω sur la broche 8.', 'analogRead(A0) donne de 0 à 1023 : la moitié, c’est environ 512.'],
+  hints:['Si analogRead(A0) > 512 : LED à HAUT, sinon LED à BAS.', 'Si ça marche à l’envers, échange les deux extrémités du potentiomètre (5 V et GND).'],
+  comps:[C_('pot', 'pot', 130, 50, {v:0.2}, 'POT'), C_('led1', 'led', 290, 40, {color:'orange'}, 'LED1'), R220(1, 70)], dur:5000,
+  async test(T){
+    for(const v of [0.12, 0.88, 0.3, 0.7, 0.1, 0.9]){
+      T.pot('pot', v); await T.wait(450);
+      const s = await T.sample(() => T.b('led1') > .3, 250); const on = s.every(x => x), off = s.every(x => !x);
+      if(v > .5 && !on) T.fail('Potentiomètre à ' + Math.round(v * 100) + ' % : la LED devrait être allumée. ' + (off ? T.diag('led1') : ''));
+      if(v <= .5 && !off) T.fail('Potentiomètre à ' + Math.round(v * 100) + ' % : la LED devrait être éteinte.');
+    }
+    return 'Bravo ! Tu as transformé une valeur analogique en décision : c’est le principe d’un thermostat ou d’un capteur crépusculaire.'; }},
+]);
+
+/* ---------------- NIVEAU 3 : capteurs et actionneurs (7 défis de plus) ---------------- */
+lvInsert(3, [
+{id:'n3-servo-pot', lv:3, t:'Servomoteur piloté',
+  obj:'L’angle du servomoteur suit la position du potentiomètre : 0° d’un côté, 180° de l’autre.',
+  mat:'1 potentiomètre, 1 servomoteur.',
+  steps:['Potentiomètre : extrémités au 5 V et au GND, curseur sur A0.', 'Servomoteur : fil marron au GND, rouge au 5 V, orange (signal) sur la broche 9.', 'Convertis 0–1023 en 0–180 avec « convertir », puis envoie l’angle au servomoteur.'],
+  hints:['Bloc « servo sur la broche 9 à l’angle … » avec dedans « convertir (lire A0) de 0–1023 vers 0–180 ».', 'En C : <code>servo.write(map(analogRead(A0), 0, 1023, 0, 180));</code> après <code>servo.attach(9);</code>'],
+  comps:[C_('pot', 'pot', 130, 50, {v:0.5}, 'POT'), C_('srv', 'servo', 420, 40, {}, 'SERVO')], dur:4600,
+  async test(T){
+    for(const v of [0.5, 0.1, 0.9, 0.3]){
+      T.pot('pot', v); await T.wait(1000);
+      const a = T.servo('srv'), want = v * 180;
+      if(Math.abs(a - want) > 18){
+        if(Math.abs(a - (180 - want)) <= 18) T.fail('Le servomoteur tourne dans le mauvais sens : échange les deux extrémités du potentiomètre (5 V et GND).');
+        T.fail('Potentiomètre à ' + Math.round(v * 100) + ' % : le servomoteur devrait être vers ' + Math.round(want) + '°, il est à ' + Math.round(a) + '°. ' + (T.isPowered('srv') ? 'Utilise map(analogRead(A0), 0, 1023, 0, 180).' : T.diag('srv')));
+      }
+    }
+    return 'Bravo ! Le potentiomètre est ton volant : la valeur analogique devient directement un angle.'; }},
+{id:'n3-luxmetre', lv:3, t:'Luxmètre',
+  obj:'Affiche dans le moniteur série la valeur brute lue sur la photorésistance (0 à 1023), plusieurs fois par seconde.',
+  mat:'1 photorésistance (LDR), 1 résistance de 10 kΩ.',
+  steps:['Pont diviseur : 5 V → LDR → A0 → résistance de 10 kΩ → GND.', 'Affiche analogRead(A0) toutes les 200 ms environ.', 'Sélectionne la LDR et change la lumière avec le curseur pour voir la valeur bouger.'],
+  hints:['Il faut seulement Serial.begin(9600), puis Serial.println(analogRead(A0)) et un petit delay(200).', 'Plus il y a de lumière, plus la résistance de la LDR baisse : la tension en A0 monte.'],
+  comps:[C_('ldr', 'ldr', 100, 50, {light:50}, 'LDR'), C_('r10k', 'resistor', 170, 110, {r:10000})], dur:4000,
+  async test(T){
+    const lire = async lum => { T.light('ldr', lum); await T.wait(300); T.serialClear(); await T.wait(900); const n = T.serialNums();
+      if(!n.length) T.fail('Rien ne s’affiche dans le moniteur série. Il faut Serial.begin(9600) dans setup() et Serial.println(analogRead(A0)) dans loop().');
+      return n[n.length - 1]; };
+    const a = await lire(90), b = await lire(8), c = await lire(90);
+    if(!Number.isInteger(a) || a < 0 || a > 1023) T.fail('Tu dois afficher la valeur brute d’analogRead (un nombre entier de 0 à 1023). Valeur lue : ' + a + '.');
+    if(Math.abs(a - b) < 100) T.fail('La valeur ne change presque pas quand la lumière passe de 90 % à 8 % (' + a + ' puis ' + b + '). ' + (T.floatingAny() ? 'A0 semble « en l’air » : vérifie le pont diviseur.' : 'Vérifie le câblage de la LDR et de la résistance de 10 kΩ.'));
+    if(Math.abs(a - c) > 60) T.fail('La valeur n’est pas stable quand on remet la même lumière (' + a + ' puis ' + c + ').');
+    return 'Bravo ! Avec ce montage, la valeur ' + (a > b ? 'monte avec la lumière' : 'descend avec la lumière') + ' : tu peux la comparer à un seuil pour décider.'; }},
+{id:'n3-surchauffe', lv:3, t:'Alarme de surchauffe',
+  obj:'Le buzzer sonne dès que la température dépasse 30 °C et se tait quand elle redescend.',
+  mat:'1 capteur de température TMP36, 1 buzzer.',
+  steps:['TMP36 : +Vs au 5 V, GND au GND, Vout sur A0. Buzzer : + sur la broche 8, − au GND.', 'Température (°C) = (analogRead(A0) × 5,0 ÷ 1023 − 0,5) × 100.', 'Si la température est supérieure à 30 : buzzer à HAUT, sinon à BAS.'],
+  hints:['Calcule d’abord la température dans une variable « temp » de type float.', 'En C : <code>float temp = (analogRead(A0) * 5.0 / 1023 - 0.5) * 100;</code><br><code>digitalWrite(8, temp > 30);</code>'],
+  comps:[C_('tmp', 'tmp36', 170, 50, {t:22}, 'TMP36'), C_('bz', 'buzzer', 330, 40, {}, 'BUZZER')], dur:5000,
+  async test(T){
+    for(const [t, on] of [[20, false], [40, true], [25, false], [35, true], [28, false]]){
+      T.temp('tmp', t); await T.wait(700);
+      const s = await T.sample(() => T.buzz('bz'), 350);
+      if(on && !s.every(x => x)) T.fail('À ' + t + ' °C, le buzzer devrait sonner. ' + (s.some(x => x) ? '' : (T.isPowered('tmp') ? T.diag('bz') : T.diag('tmp'))));
+      if(!on && s.some(x => x)) T.fail('À ' + t + ' °C (moins de 30 °C), le buzzer devrait se taire. Vérifie la formule de conversion en °C.');
+    }
+    return 'Bravo ! Un seuil de température qui déclenche une alarme : c’est le principe des détecteurs de surchauffe.'; }},
+{id:'n3-balayage', lv:3, t:'Essuie-glace',
+  obj:'Le servomoteur balaie sans arrêt : de 0° à 180° puis de 180° à 0°, progressivement (un degré après l’autre).',
+  mat:'1 servomoteur.',
+  steps:['Servomoteur : fil marron au GND, rouge au 5 V, orange (signal) sur la broche 9.', 'Une boucle « pour angle de 0 à 180 » : servo à l’angle, attendre 10 à 20 ms.', 'Puis une deuxième boucle dans l’autre sens.'],
+  hints:['Deux boucles « pour » à la suite : l’une qui monte de 0 à 180, l’autre qui redescend de 180 à 0.', 'En C : <code>for (int a = 0; a <= 180; a++) { servo.write(a); delay(15); }</code>'],
+  comps:[C_('srv', 'servo', 330, 40, {}, 'SERVO')], dur:9800,
+  async test(T){
+    const s = await T.sample(() => T.servo('srv'), 9400, 40);
+    const mn = Math.min(...s), mx = Math.max(...s);
+    if(mx < 150) T.fail('Le servomoteur n’atteint jamais 180° (maximum : ' + Math.round(mx) + '°). ' + (T.isPowered('srv') ? '' : T.diag('srv')));
+    if(mn > 30) T.fail('Le servomoteur ne revient jamais près de 0° (minimum : ' + Math.round(mn) + '°).');
+    if(!s.some((v, i) => i > 0 && v > s[i-1] + 1) || !s.some((v, i) => i > 0 && v < s[i-1] - 1)) T.fail('Le servomoteur doit monter puis redescendre, sans arrêt.');
+    const plusLong = sens => { let best = 0, cur = 0; for(let i = 1; i < s.length; i++){ const ok = s[i] > 35 && s[i] < 145 && (sens > 0 ? s[i] > s[i-1] + .5 : s[i] < s[i-1] - .5); cur = ok ? cur + 1 : 0; best = Math.max(best, cur); } return best * T.step; };
+    const up = plusLong(1), down = plusLong(-1);
+    if(up < 450 || down < 450) T.fail('Le mouvement n’est pas assez progressif dans le sens ' + (up < 450 ? 'montant' : 'descendant') + ' : le servomoteur saute d’une extrémité à l’autre. Avance d’un degré à la fois, avec un petit delay().');
+    return 'Bravo ! Le balayage, c’est une boucle « pour » qui change l’angle petit à petit : comme un essuie-glace ou un radar.'; }},
+{id:'n3-ouverture', lv:3, t:'Détecteur d’ouverture',
+  obj:'La photorésistance surveille l’intérieur d’un coffre sombre : si de la lumière apparaît, le buzzer sonne ; dans le noir, il se tait.',
+  mat:'1 photorésistance (LDR), 1 résistance de 10 kΩ, 1 buzzer.',
+  steps:['Pont diviseur : 5 V → LDR → A0 → résistance de 10 kΩ → GND.', 'Buzzer : + sur la broche 8, − au GND.', 'Si analogRead(A0) dépasse un seuil (par exemple 600), buzzer à HAUT, sinon à BAS.'],
+  hints:['Affiche d’abord analogRead(A0) dans le moniteur série pour trouver ton seuil : il doit se situer entre la valeur dans le noir et la valeur en pleine lumière.', 'La LDR du simulateur démarre à 50 % de lumière : tourne le curseur pour tester.'],
+  comps:[C_('ldr', 'ldr', 100, 50, {light:10}, 'LDR'), C_('r10k', 'resistor', 170, 110, {r:10000}), C_('bz', 'buzzer', 330, 40, {}, 'BUZZER')], dur:5200,
+  async test(T){
+    for(const [l, on] of [[5, false], [90, true], [8, false], [85, true]]){
+      T.light('ldr', l); await T.wait(700);
+      const s = await T.sample(() => T.buzz('bz'), 350);
+      if(on && !s.every(x => x)) T.fail('Lumière à ' + l + ' % : le coffre est ouvert, le buzzer devrait sonner. ' + (s.some(x => x) ? '' : T.diag('bz')));
+      if(!on && s.some(x => x)) T.fail('Lumière à ' + l + ' % : le coffre est fermé, le buzzer devrait se taire.' + (T.floatingAny() ? ' A0 semble « en l’air » : vérifie le pont diviseur.' : ' Ton seuil est peut-être trop bas.'));
+    }
+    return 'Bravo ! Tu as fabriqué un détecteur d’ouverture : un seuil sur un capteur de lumière suffit à donner l’alerte.'; }},
+{id:'n3-minuterie', lv:3, t:'Minuterie d’escalier',
+  obj:'Un appui sur le bouton allume la lampe (relais) pendant 5 secondes, puis elle s’éteint toute seule.',
+  mat:'1 bouton poussoir, 1 résistance de 10 kΩ, 1 module relais qui commande une lampe 230 V.',
+  steps:['Bouton sur la broche 2 avec sa résistance de 10 kΩ vers le GND.', 'Relais : VCC au 5 V, GND au GND, IN sur la broche 7.', 'Après l’appui : relais à HAUT, attendre 5000 ms, relais à BAS.'],
+  hints:['Pas besoin de variable : « si bouton appuyé » → relais HAUT → attendre 5000 → relais BAS.', 'Au démarrage, le relais doit être éteint.'],
+  comps:[BTN('btn', 120, 60), C_('r10k', 'resistor', 220, 100, {r:10000}), C_('rel', 'relay', 420, 30, {}, 'LAMPE')], dur:9400,
+  async test(T){
+    await T.wait(400);
+    if(T.relay('rel')) T.fail('La lampe est allumée au démarrage : elle doit commencer éteinte.' + T.floatHint());
+    await T.click('btn', 250); await T.wait(450);
+    if(!T.relay('rel')) T.fail('Un appui n’allume pas la lampe. ' + T.diag('rel') + T.floatHint());
+    await T.wait(3000);
+    if(!T.relay('rel')) T.fail('La lampe s’éteint trop tôt : elle doit rester allumée 5 secondes.');
+    await T.wait(2900);
+    if(T.relay('rel')) T.fail('La lampe ne s’éteint pas après 5 secondes.');
+    return 'Bravo ! Une temporisation avec delay() : c’est la minuterie de toutes les cages d’escalier.'; }},
+{id:'n3-pourcent', lv:3, t:'Potentiomètre en pourcentage',
+  obj:'Affiche dans le moniteur série la position du potentiomètre en pourcentage, de 0 à 100.',
+  mat:'1 potentiomètre de 10 kΩ.',
+  steps:['Potentiomètre : extrémités au 5 V et au GND, curseur sur A0.', 'Convertis 0–1023 en 0–100 avec « convertir ».', 'Affiche le résultat toutes les 200 ms environ.'],
+  hints:['Bloc « convertir (lire A0) de 0–1023 vers 0–100 », puis afficher.', 'En C : <code>Serial.println(map(analogRead(A0), 0, 1023, 0, 100));</code>'],
+  comps:[C_('pot', 'pot', 200, 50, {v:0.5}, 'POT')], dur:4600,
+  async test(T){
+    for(const v of [0.5, 0.05, 0.95, 0.25]){
+      T.pot('pot', v); await T.wait(250); T.serialClear(); await T.wait(800);
+      const n = T.serialNums();
+      if(!n.length) T.fail('Rien ne s’affiche dans le moniteur série. Il faut Serial.begin(9600) dans setup() et Serial.println(…) dans loop().');
+      const last = n[n.length - 1], want = v * 100;
+      if(Math.abs(last - want) > 5){
+        if(Math.abs(last - (100 - want)) <= 5) T.fail('Le pourcentage est inversé : échange les deux extrémités du potentiomètre (5 V et GND).');
+        T.fail('Potentiomètre à ' + Math.round(want) + ' % : le moniteur affiche ' + last + '.' + (last > 100 ? ' On dirait la valeur brute d’analogRead (0 à 1023) : convertis-la avec map().' : ''));
+      }
+    }
+    return 'Bravo ! La fonction map() change d’échelle : ici de 0–1023 vers 0–100, mais elle sait faire n’importe quelle conversion.'; }},
+]);
+
+/* ---------------- NIVEAU 4 : projets (6 défis de plus) ---------------- */
+lvInsert(4, [
+{id:'n4-couloir', lv:4, t:'Éclairage de couloir',
+  obj:'Quand le détecteur de mouvement voit quelqu’un, la lampe (relais) s’allume ; elle s’éteint quelques secondes après la fin du passage.',
+  mat:'1 détecteur PIR, 1 module relais qui commande une lampe 230 V.',
+  steps:['PIR : VCC au 5 V, GND au GND, OUT sur la broche 2. Relais : VCC au 5 V, GND au GND, IN sur la broche 7.', 'Si la broche 2 est à HAUT : relais à HAUT, attendre quelques secondes, relais à BAS.', 'Pendant la simulation, clique sur le dôme blanc du PIR pour simuler un passage.'],
+  hints:['Sans mouvement, la lampe reste éteinte, au démarrage comme ensuite.', 'La temporisation (par exemple 5 s) évite que la lampe s’éteigne dès que le PIR repasse à BAS.'],
+  comps:[C_('pir', 'pir', 100, 40, {}, 'PIR'), C_('rel', 'relay', 330, 30, {}, 'LAMPE')], dur:12600,
+  async test(T){
+    await T.wait(300);
+    const s = await T.sample(() => T.relay('rel'), 1200);
+    if(s.some(x => x)) T.fail('La lampe est allumée sans mouvement.' + T.floatHint() + (T.isPowered('pir') ? '' : ' ' + T.diag('pir')));
+    T.motion('pir'); await T.wait(700);
+    if(!T.relay('rel')) T.fail('Un mouvement est détecté mais la lampe ne s’allume pas. ' + (T.isPowered('pir') ? T.diag('rel') : T.diag('pir')));
+    await T.wait(1200);
+    if(!T.relay('rel')) T.fail('La lampe s’éteint trop vite : elle doit rester allumée quelques secondes.');
+    await T.wait(8800);
+    if(T.relay('rel')) T.fail('La lampe ne s’éteint pas, alors que plus personne ne passe : ajoute une attente, puis éteins le relais.');
+    return 'Bravo ! Détecter, allumer, temporiser, éteindre : c’est l’éclairage automatique de tous les couloirs et garages.'; }},
+{id:'n4-porte', lv:4, t:'Porte automatique',
+  obj:'Quand le détecteur voit quelqu’un, la porte (servomoteur) s’ouvre à 90° puis se referme à 0° quelques secondes après.',
+  mat:'1 détecteur PIR, 1 servomoteur.',
+  steps:['PIR : VCC au 5 V, GND au GND, OUT sur la broche 2. Servomoteur : marron au GND, rouge au 5 V, orange sur la broche 9.', 'Au démarrage, la porte est fermée (0°).', 'Détection : servo à 90°, attendre 3 secondes, servo à 0°.'],
+  hints:['La structure est celle de la barrière de parking, avec le PIR à la place du bouton.', 'Le PIR reste à HAUT environ 3 secondes dans le simulateur : attends au moins autant avant de refermer.'],
+  comps:[C_('pir', 'pir', 100, 40, {}, 'PIR'), C_('srv', 'servo', 330, 40, {}, 'PORTE')], dur:12000,
+  async test(T){
+    await T.wait(700);
+    if(T.servo('srv') > 15) T.fail('Au repos, la porte doit être fermée (0°). Elle est à ' + Math.round(T.servo('srv')) + '°.' + (T.isPowered('srv') ? T.floatHint() : ' ' + T.diag('srv')));
+    T.motion('pir'); await T.wait(1000);
+    const a = T.servo('srv');
+    if(a < 80 || a > 100) T.fail('Après la détection, la porte doit s’ouvrir à 90°. Angle mesuré : ' + Math.round(a) + '°. ' + (T.isPowered('pir') ? T.diag('srv') : T.diag('pir')));
+    await T.wait(1200);
+    if(T.servo('srv') < 80) T.fail('La porte se referme trop vite : elle doit rester ouverte plusieurs secondes.');
+    await T.wait(7500);
+    if(T.servo('srv') > 15) T.fail('La porte ne se referme pas une fois le passage terminé.');
+    return 'Bravo ! Un capteur de présence qui commande un actionneur : c’est la porte automatique d’un magasin.'; }},
+{id:'n4-selecteur', lv:4, t:'Sélecteur de couleur',
+  obj:'Le potentiomètre choisit la couleur de la LED RVB : rouge dans le premier tiers, vert dans le deuxième, bleu dans le dernier. Une seule couleur à la fois.',
+  mat:'1 potentiomètre, 1 LED RVB à cathode commune, 3 résistances de 220 Ω.',
+  steps:['Potentiomètre : extrémités au 5 V et au GND, curseur sur A0.', 'LED RVB : chaque couleur sur sa broche via 220 Ω, cathode commune au GND.', 'Compare analogRead(A0) à 341 et à 682 (le tiers et les deux tiers de 1023).'],
+  hints:['Trois cas : moins de 341 → rouge, entre 341 et 682 → vert, plus de 682 → bleu. Les deux autres couleurs sont éteintes.', 'Utilise « si … sinon si … sinon … » pour couvrir les trois zones.'],
+  comps:[C_('pot', 'pot', 30, 50, {v:0.15}, 'POT'), C_('rvb', 'rgb', 170, 40, {}, 'RVB'), R220(1, 40), R220(2, 85), R220(3, 130)], dur:5200,
+  async test(T){
+    const nom = ['rouge', 'verte', 'bleue'];
+    for(const [v, k] of [[0.15, 0], [0.5, 1], [0.85, 2], [0.1, 0], [0.9, 2]]){
+      T.pot('pot', v); await T.wait(500);
+      const s = await T.sample(() => T.rgb('rvb').map(x => x > .3), 250);
+      for(let c = 0; c < 3; c++){
+        if(c === k && !s.every(x => x[c])) T.fail('Potentiomètre à ' + Math.round(v * 100) + ' % : la LED devrait être ' + nom[k] + '. ' + T.diag('rvb'));
+        if(c !== k && s.some(x => x[c])) T.fail('Potentiomètre à ' + Math.round(v * 100) + ' % : seule la couleur ' + nom[k] + ' doit être allumée, pas la ' + nom[c] + '.');
+      }
+    }
+    return 'Bravo ! Trois zones, trois couleurs : un seul capteur analogique peut piloter plusieurs états différents.'; }},
+{id:'n4-binaire', lv:4, t:'Compteur binaire',
+  obj:'Trois LED comptent de 0 à 7 en binaire, une valeur par seconde : LED1 = 1, LED2 = 2, LED3 = 4. Après 7, on recommence à 0.',
+  mat:'3 LED, 3 résistances de 220 Ω, 1 barrette pour le GND.',
+  steps:['LED1, LED2 et LED3 sur trois broches consécutives (par exemple 2, 3 et 4), chacune avec sa résistance.', 'Boucle « pour n de 0 à 7 » : bit 0 de n sur LED1, bit 1 sur LED2, bit 2 sur LED3, puis attendre 1 s.', 'Fonction utile : bitRead(n, 0), bitRead(n, 1), bitRead(n, 2).'],
+  hints:['En C : <code>digitalWrite(2, bitRead(n, 0));</code> <code>digitalWrite(3, bitRead(n, 1));</code> <code>digitalWrite(4, bitRead(n, 2));</code>', 'Exemple : 5 = 4 + 1 → LED3 et LED1 allumées, LED2 éteinte.'],
+  comps:[C_('l1', 'led', 90, 40, {color:'verte'}, 'LED1'), C_('l2', 'led', 160, 40, {color:'orange'}, 'LED2'), C_('l3', 'led', 230, 40, {color:'rouge'}, 'LED3'), R220(1, 40), R220(2, 85), R220(3, 130), C_('bar1', 'rail', 300, 140, {}, 'BARRETTE')], dur:10000,
+  async test(T){
+    const s = await T.sample(() => (T.b('l1') > .35 ? 1 : 0) + (T.b('l2') > .35 ? 2 : 0) + (T.b('l3') > .35 ? 4 : 0), 9600);
+    const r = runsOf(s, T.step).filter(x => x.d > 150);
+    if(new Set(r.map(x => x.v)).size < 4) T.fail('Les LED ne montrent pas assez de valeurs différentes : on attend 0, 1, 2, 3… jusqu’à 7. ' + T.diag('l1'));
+    for(let i = 0; i + 1 < r.length; i++){ const want = (r[i].v + 1) % 8; if(r[i+1].v !== want) T.fail('Après ' + r[i].v + ', on attend ' + want + ' (en binaire : ' + want.toString(2).padStart(3, '0') + ') ; ton montage affiche ' + r[i+1].v + '.'); }
+    for(const x of r.slice(1, -1)) if(Math.abs(x.d - 1000) > 300) T.fail('La valeur ' + x.v + ' reste affichée ' + sec(x.d) + ' au lieu de 1 s.');
+    return 'Bravo ! Chaque LED représente un bit : avec trois bits, tu comptes de 0 à 7. C’est ainsi que pensent tous les ordinateurs.'; }},
+{id:'n4-respiration', lv:4, t:'LED qui respire',
+  obj:'La luminosité de la LED monte doucement jusqu’au maximum, puis redescend doucement jusqu’à l’extinction, sans fin.',
+  mat:'1 LED, 1 résistance de 220 Ω.',
+  steps:['LED + 220 Ω sur une broche PWM (marquée ~) : 3, 5, 6, 9, 10 ou 11.', 'Boucle « pour v de 0 à 255 » : PWM = v, attendre 5 ms.', 'Puis une deuxième boucle qui redescend de 255 à 0.'],
+  hints:['analogWrite(9, v) règle la luminosité de 0 (éteinte) à 255 (maximum).', 'En C : <code>for (int v = 0; v <= 255; v++) { analogWrite(9, v); delay(5); }</code> puis la boucle inverse.'],
+  comps:[C_('led1', 'led', 250, 40, {color:'bleue'}, 'LED1'), R220(1, 70)], dur:6200,
+  async test(T){
+    const s = await T.sample(() => T.b('led1'), 5800, 40);
+    const mx = Math.max(...s), mn = Math.min(...s);
+    if(mx < .5) T.fail('La LED ne brille jamais à pleine puissance. ' + T.diag('led1'));
+    if(mn > .15) T.fail('La LED ne s’éteint jamais complètement : la luminosité doit redescendre jusqu’à 0.');
+    if(s.filter(v => v > mx * .2 && v < mx * .8).length < 20) T.fail('La luminosité ne change pas progressivement. Utilise analogWrite() sur une broche marquée ~ et une boucle qui change la valeur petit à petit.');
+    if(!s.some((v, i) => i > 0 && v > s[i-1] + .01) || !s.some((v, i) => i > 0 && v < s[i-1] - .01)) T.fail('La luminosité doit monter, puis redescendre, sans arrêt.');
+    return 'Bravo ! Avec la PWM, la LED respire comme le voyant d’un ordinateur en veille.'; }},
+{id:'n4-vumetre', lv:4, t:'VU-mètre',
+  obj:'Quatre LED indiquent la position du potentiomètre : la première s’allume au-dessus de 20 %, la deuxième au-dessus de 40 %, la troisième au-dessus de 60 %, la quatrième au-dessus de 80 %.',
+  mat:'1 potentiomètre, 4 LED, 4 résistances de 220 Ω, 1 barrette pour le GND.',
+  steps:['Potentiomètre : extrémités au 5 V et au GND, curseur sur A0.', 'Quatre LED sur quatre broches (par exemple 2 à 5), chacune avec sa résistance.', 'Convertis analogRead(A0) en pourcentage, puis compare-le à 20, 40, 60 et 80 pour chaque LED.'],
+  hints:['Une seule comparaison par LED : LED1 allumée si pourcentage > 20, LED2 si > 40, et ainsi de suite.', 'En C : <code>digitalWrite(2, pct > 20);</code> <code>digitalWrite(3, pct > 40);</code> …'],
+  comps:[...[0, 1, 2, 3].map(i => C_('l' + (i+1), 'led', 20 + i*58, 20, {color:['verte', 'verte', 'orange', 'rouge'][i]}, 'LED' + (i+1))),
+    ...[0, 1, 2, 3].map(i => C_('r' + (i+1), 'resistor', 420, 10 + i*32, {r:220})), C_('pot', 'pot', 310, 20, {v:0.1}, 'POT'), C_('bar1', 'rail', 140, 140, {}, 'BARRETTE')], dur:6800,
+  async test(T){
+    for(const v of [0.1, 0.9, 0.5, 0.3, 0.7, 0.1]){
+      T.pot('pot', v); await T.wait(500);
+      const s = await T.sample(() => [1, 2, 3, 4].map(i => T.b('l' + i) > .3), 250);
+      const n = Math.floor(v * 5);
+      for(let i = 0; i < 4; i++){
+        const want = i < n;
+        if(s.some(x => x[i] !== want)) T.fail('Potentiomètre à ' + Math.round(v * 100) + ' % : ' + (n === 0 ? 'aucune LED ne devrait être allumée' : n + ' LED devraient être allumées (LED1' + (n > 1 ? ' à LED' + n : '') + ')') + ', mais LED' + (i + 1) + ' est ' + (want ? 'éteinte. ' + T.diag('l' + (i + 1)) : 'allumée.'));
+      }
+    }
+    return 'Bravo ! Ton VU-mètre à LED affiche un niveau : la même technique sert aux indicateurs de volume et de charge.'; }},
+]);
+
+/* =====================================================================
    APPLICATION — état, exécution, défis, sauvegarde, interface
    ===================================================================== */
-const APP_VERSION = '1.6';
+const APP_VERSION = '1.6.2';
 const $ = s => document.querySelector(s);
 const STORE = 'labo-arduino-v1', NAMEKEY = 'labo-arduino-nom', SNDKEY = 'labo-arduino-son', WKEY = 'labo-arduino-largeur';
 const CODE_TEMPLATE = 'void setup() {\n  // s’exécute une seule fois, au démarrage\n\n}\n\nvoid loop() {\n  // se répète sans fin\n\n}\n';
@@ -3386,6 +3875,7 @@ $('#corrBody').addEventListener('click', e => {
 
 /* ---------------- aide : historique et suggestions ---------------- */
 const HIST = [
+  {v:'1.6.2', d:'3 décembre 2026', t:'Trente nouveaux défis simples', l:['Niveau 1 (9 de plus) : phare de bateau, clignotant rapide, deux LED à la fois, passage à niveau, battement de cœur, bip de caisse, lumière blanche (LED RVB), jauge à LED et trois éclairs.', 'Niveau 2 (8 de plus) : lampe de poche, voyant inversé, interrupteur à bascule, bouton sans résistance (INPUT_PULLUP), compteur d’appuis, deux boutons et deux LED, commande à deux mains et détecteur de seuil.', 'Niveau 3 (7 de plus) : servomoteur piloté par le potentiomètre, luxmètre, alarme de surchauffe, essuie-glace, détecteur d’ouverture, minuterie d’escalier et potentiomètre en pourcentage.', 'Niveau 4 (6 de plus) : éclairage de couloir, porte automatique, sélecteur de couleur, compteur binaire, LED qui respire et VU-mètre.', 'Les nouveaux défis sont ajoutés à la fin de chaque niveau : la numérotation des défis existants ne change pas.']},
   {v:'1.6', d:'26 novembre 2026', t:'Connexion et suivi par le professeur', l:['Bouton « Se connecter » : avec l’adresse de l’école (compte Google) ou un code reçu par e-mail, comme dans le Banc de câblage.', 'Chaque vérification d’un défi est envoyée au professeur (gardée sur l’appareil sans internet, puis envoyée).', 'Les défis réussis se retrouvent sur n’importe quel ordinateur.', 'Professeurs : page « Mes élèves » (défis réussis, essais, détail par élève), solutions ouvertes sans mot de passe.', 'Ouvert depuis la Plateforme technique, le Labo se connecte tout seul.']},
   {v:'1.5', d:'23 novembre 2026', t:'Dans la Plateforme technique', l:['Le Labo peut s’ouvrir à l’intérieur de la plateforme de l’école, sans nouvel onglet.', 'Un chapitre de la plateforme peut ouvrir directement un défi précis ; quand l’élève le réussit, il est coché dans son cours.']},
   {v:'1.4.3', d:'19 novembre 2026', t:'Ouverture depuis la Plateforme technique', l:['Ouvert depuis la plateforme de l’école, le Labo affiche un bouton « ← Plateforme » pour y revenir.']},

@@ -1,6 +1,6 @@
 # Labo Arduino
 
-Simulateur d’électronique et d’Arduino de l’Institut Saint-Roch (Marche-en-Famenne) : câblage sur breadboard, programmation en blocs ou en code C, défis vérifiés automatiquement sur quatre niveaux.
+Simulateur d’électronique et d’Arduino de l’Institut Saint-Roch (Marche-en-Famenne) : câblage sur breadboard, programmation en blocs ou en code C, défis vérifiés automatiquement (cinquante et un défis sur six niveaux).
 
 Créé par Olivier Lesenfants, avec l’aide de Claude, l’assistant IA d’Anthropic.
 
